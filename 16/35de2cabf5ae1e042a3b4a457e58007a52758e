@@ -1,0 +1,34 @@
+AccountSwitcher.psm1
+  s_6429f832de214f::t_74ff8d293f4dfe 16,18,22-30,322
+  s_6429f832de214f::t_75a6527ff027b7 324
+  s_6429f832de214f::t_9303b7a4ce6e55 323
+Start-Switcher.ps1
+  s_6429f832de214f::t_75a6527ff027b7 540,542,550-552,578,583
+  s_6429f832de214f::t_92ed3cf65a1e6f 6-7,38-40,225,232-238,354-393,399,455,459,472,500-501,531-539,541,543-549,553-577,579-582,584-593,665-666,673-681
+AccountQuota.ps1
+  s_6429f832de214f::t_74ff8d293f4dfe 29-111,113-201,224
+  s_6429f832de214f::t_75a6527ff027b7 1-28,112,202-223
+tests/Quota.Tests.ps1
+  s_6429f832de214f::t_f2fd32a56936d5 53-66,69-72,74-76
+  s_6429f832de214f::t_2fe8465352df32 67-68,73
+  s_6429f832de214f::t_ae72f01a540f0b 1-52,77
+README.md
+  s_6429f832de214f::t_2bb443893f192e 19-22,24,56
+  s_6429f832de214f::t_75a6527ff027b7 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1635de2cabf5ae1e042a3b4a457e58007a52758e",
+  "prompts": {},
+  "sessions": {
+    "s_6429f832de214f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0f1a5-3f48-7360-b675-140bf602e5e2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "ftli <ftli@leqee.com>"
+    }
+  }
+}
