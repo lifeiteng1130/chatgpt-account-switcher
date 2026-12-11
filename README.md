@@ -16,6 +16,12 @@
 
 切换器不会自动注销、强制结束进程或启动应用。网页端会话不共享；本地会话数据库不会被复制或删除。每个账号须至少经过一次正常登录，失效的会话仍需重新登录并重新保存标签。
 
+## 查看 Codex 额度
+
+连接好可访问 OpenAI 的网络后，点击账号列表上方的「刷新额度」。切换器使用本机的 Codex CLI 查询各个已保存账号。每张卡片会显示服务返回的剩余额度，鼠标悬停可以查看重置时间和上次更新。只有点击此按钮才会联网查询，打开工具时直接显示已有的本地结果。
+
+点击刷新后，工具会先检查 Codex 服务是否可达。连不上时会提示开启 VPN 或检查代理。网络不可用或登录失效时，卡片仍会显示该账号的上次结果，并标为旧数据。额度查询独立于桌面端的登录，查询凭据只通过本机查询进程的标准输入传递。本地额度缓存只记录百分比、窗口长度和时间。
+
 ## 账号垃圾箱
 
 完全退出 ChatGPT/Codex 后，可以在非当前账号卡片上点击“移到垃圾箱”。此操作只移动切换器保存的加密账号记录，不会注销官方应用，也不会删除本地聊天记录。当前登录账号、无法确认当前账号时，以及“添加下一个账号”流程未完成时，均不能移除账号。
@@ -47,6 +53,6 @@
 Invoke-Pester -Script '.\tests\*.Tests.ps1'
 ```
 
-构建脚本使用 Windows 自带的 .NET Framework C# 编译器和 Windows PowerShell 程序集，不需要安装额外依赖。`ChatGPTAccountSwitcher.exe`、`Start-Switcher.ps1`、`AccountSwitcher.psm1` 和预编译的 `LiquidGlass.Controls.dll` 应保留在同一目录；DLL 缺失或比源码旧时会临时编译控件，启动会慢一些。
+构建脚本使用 Windows 自带的 .NET Framework C# 编译器和 Windows PowerShell 程序集，不需要安装额外依赖。`ChatGPTAccountSwitcher.exe`、`Start-Switcher.ps1`、`AccountSwitcher.psm1`、`AccountQuota.ps1` 和预编译的 `LiquidGlass.Controls.dll` 应保留在同一目录。DLL 缺失或比源码旧时会临时编译控件，启动会慢一些。
 
 测试使用假登录数据，不能证明官方应用中的真实双账号切换已成功。

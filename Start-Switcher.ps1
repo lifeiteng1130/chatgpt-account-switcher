@@ -3,7 +3,8 @@
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName Microsoft.VisualBasic
-Import-Module (Join-Path $PSScriptRoot 'AccountSwitcher.psm1') -Force
+$modulePath = Join-Path $PSScriptRoot 'AccountSwitcher.psm1'
+Import-Module $modulePath -Force
 
 if (-not ('GlassAccountCard' -as [type])) {
     $glassCs = Join-Path $PSScriptRoot 'LiquidGlass.Controls.cs'
@@ -34,6 +35,9 @@ $script:selectedTarget = $null
 $script:accountCards = @()
 $script:trashCards = @()
 $script:showTrash = $false
+$script:quotaKeys = @{}
+$script:quotaFailures = @{}
+$script:quotaRefresh = $null
 $ink = [LgPaint]::Ink
 $muted = [LgPaint]::Muted
 $accent = [LgPaint]::Accent
@@ -218,12 +222,19 @@ $bannerPlate.Controls.Add($banner)
 
 $listTitle = New-Object Windows.Forms.Label
 $listTitle.Location = New-Object Drawing.Point(26, 152)
-$listTitle.Size = New-Object Drawing.Size(540, 24)
+$listTitle.Size = New-Object Drawing.Size(410, 24)
 $listTitle.Font = New-Object Drawing.Font('Microsoft YaHei UI', 11, [Drawing.FontStyle]::Bold)
 $listTitle.ForeColor = $ink
 $listTitle.BackColor = [Drawing.Color]::Transparent
 $listTitle.Text = '已保存的账号'
 $main.Controls.Add($listTitle)
+
+$quotaButton = New-LiquidGlassButton '↻  刷新额度' 474 143 140 34
+$quotaButton.TextAlign = [Drawing.ContentAlignment]::MiddleCenter
+$main.Controls.Add($quotaButton)
+$quotaTooltip = New-Object Windows.Forms.ToolTip
+$quotaTooltip.AutoPopDelay = 12000
+$quotaTooltip.SetToolTip($quotaButton, '点击后查询所有已保存账号的 Codex 额度。')
 
 $list = New-Object Windows.Forms.FlowLayoutPanel
 $list.Location = New-Object Drawing.Point(24, 182)
@@ -340,12 +351,52 @@ function Select-Target([string]$Label) {
     Update-Preflight
 }
 
+function Update-CardQuota($Card) {
+    $key = $script:quotaKeys[[string]$Card.Tag]
+    $snapshot = if ($key) { Get-CachedAccountQuota -StorePath $storePath -Key $key }
+    $failure = if ($key) { $script:quotaFailures[$key] }
+    $prefix = if ($Card.CardCurrent) { '当前登录 · ' } else { '' }
+    $summary = '额度未查询'
+    $details = '点击「刷新额度」查询 Codex 额度。'
+    if ($snapshot) {
+        try {
+            $fetched = ([DateTimeOffset]$snapshot.FetchedAt).ToLocalTime().ToString('yyyy-MM-dd HH:mm')
+            $resetDetails = @()
+            $windows = @(foreach ($window in $snapshot.Windows) {
+                $name = switch ([int]$window.Minutes) {
+                    300 { '5 小时' }
+                    10080 { '每周' }
+                    0 { '额度' }
+                    default { "$($window.Minutes) 分钟" }
+                }
+                $remaining = '{0:0.#}%' -f [double]$window.RemainingPercent
+                if ($window.ResetAt) {
+                    $reset = [DateTimeOffset]::FromUnixTimeSeconds([long]$window.ResetAt).ToLocalTime().ToString('MM-dd HH:mm')
+                    $resetDetails += "$name 重置 $reset"
+                }
+                "$name $remaining"
+            })
+            if ($windows.Count) {
+                $summary = $windows -join ' · '
+                $details = (@("剩余额度  $summary", "上次更新  $fetched") + $resetDetails) -join "`r`n"
+            }
+        } catch {}
+    }
+    if ($failure) {
+        $summary = if ($snapshot) { "$summary · 旧数据" } else { $failure }
+        $details += "`r`n本次刷新  $failure"
+    }
+    $Card.Hint = $prefix + $summary
+    $quotaTooltip.SetToolTip($Card, $details)
+    $Card.Invalidate()
+}
+
 function New-AccountCard([string]$Label,[string]$Email,[bool]$IsCurrent) {
     $card = New-Object GlassAccountCard
     $card.Tag = $Label
     $card.CardCurrent = $IsCurrent
     $card.Title = if ($Email) { "$Email · $Label" } else { $Label }
-    $card.Hint = if ($IsCurrent) { '当前登录' } elseif ($Email) { '点击选择为目标账号' } else { '邮箱不可用 · 点击选择' }
+    Update-CardQuota $card
     $card.AvatarLetter = if ($Email) { $Email.Substring(0, 1) } else { $Label.Substring(0, 1) }
     $card.MoveEnabled = -not $IsCurrent
 
@@ -401,9 +452,11 @@ function Refresh-Accounts {
     [GlassFormHelper]::BeginUpdate($list)
     $list.SuspendLayout()
     try {
+    foreach ($card in $script:accountCards) { $quotaTooltip.SetToolTip($card, '') }
     $list.Controls.Clear()
     $script:accountCards = @()
     $script:trashCards = @()
+    $script:quotaKeys = @{}
     $script:currentLabel = $null
     $currentId = Get-CurrentId
     $labels = @(Get-ProfileLabels -StorePath $storePath)
@@ -416,6 +469,7 @@ function Refresh-Accounts {
             $isCurrent = [bool]($currentId -and $currentId -eq $id)
             if ($isCurrent) { $script:currentLabel = $label }
             if (-not $script:showTrash) {
+                $script:quotaKeys[$label] = Get-AccountQuotaKey -Label $label -Payload $payload
                 $card = New-AccountCard $label $email $isCurrent
                 $script:accountCards += $card
                 [void]$list.Controls.Add($card)
@@ -443,6 +497,8 @@ function Refresh-Accounts {
         else { $status.Text = "已保存 $($script:accountCards.Count) 个账号。邮箱仅用于显示，不参与身份校验。" }
         if ($script:selectedTarget) { Select-Target $script:selectedTarget }
     }
+    $quotaButton.Visible = -not $script:showTrash
+    $quotaButton.Enabled = ($script:accountCards.Count -gt 0 -and -not $script:quotaRefresh)
     Update-Preflight
     } finally {
         [GlassFormHelper]::EndUpdate($list)
@@ -470,6 +526,69 @@ $refreshButton.Add_Click({
     $backdrop.Invalidate($true)
     Refresh-Accounts
     if (-not $backgroundLoaded) { $status.Text = '背景图片无法读取；请重新导入或检查图片文件。' }
+})
+
+$quotaCompletion = New-Object Windows.Forms.Timer
+$quotaCompletion.Interval = 150
+$quotaCompletion.Add_Tick({
+    $job = $script:quotaRefresh
+    if (-not $job -or -not $job.Pending.IsCompleted) { return }
+    $quotaCompletion.Stop()
+    try {
+        $results = @($job.Worker.EndInvoke($job.Pending))
+        $failed = 0
+        $connectionFailed = $false
+        foreach ($result in $results) {
+            $connectionFailed = $connectionFailed -or $result.ConnectionFailed
+            if ($result.Message) {
+                $script:quotaFailures[$result.Key] = $result.Message
+                $failed++
+            } else { $script:quotaFailures.Remove($result.Key) }
+        }
+        if (-not $script:showTrash) {
+            foreach ($card in $script:accountCards) { Update-CardQuota $card }
+            $status.Text = if ($connectionFailed) {
+                '无法连接 Codex。请开启 VPN 或检查代理后，再点击「刷新额度」。'
+            } elseif ($failed) {
+                "额度已更新 $($results.Count - $failed) 个，$failed 个未查到。鼠标悬停可看详情；请检查网络后重试。"
+            } else { "已更新 $($results.Count) 个账号的额度。鼠标悬停可查看重置时间。" }
+        }
+    } catch {
+        if (-not $script:showTrash) { $status.Text = '额度查询失败。请检查网络后手动重试。' }
+    } finally {
+        $job.Worker.Dispose()
+        $job.Cancel.Dispose()
+        $script:quotaRefresh = $null
+        $quotaButton.Text = '↻  刷新额度'
+        $quotaButton.Enabled = ($script:accountCards.Count -gt 0)
+    }
+})
+
+$quotaButton.Add_Click({
+    if ($script:quotaRefresh -or $script:showTrash -or -not $script:accountCards.Count) { return }
+    $targets = @($script:accountCards | ForEach-Object {
+        [pscustomobject]@{ Label = [string]$_.Tag; Key = $script:quotaKeys[[string]$_.Tag] }
+    })
+    $worker = [PowerShell]::Create()
+    $cancel = New-Object Threading.CancellationTokenSource
+    try {
+        [void]$worker.AddScript({
+            param($Module, $Store, $Auth, $Targets, $Cancellation)
+            Import-Module $Module -Force -ErrorAction Stop
+            Update-AccountQuotaBatch -StorePath $Store -AuthPath $Auth -Targets $Targets -CancellationToken $Cancellation
+        }).AddArgument($modulePath).AddArgument($storePath).AddArgument($authPath).AddArgument($targets).AddArgument($cancel.Token)
+        $script:quotaRefresh = @{ Worker = $worker; Pending = $worker.BeginInvoke(); Cancel = $cancel }
+        $quotaButton.Enabled = $false
+        $quotaButton.Text = '正在刷新…'
+        $status.Text = '正在检查连接并查询额度…'
+        $quotaCompletion.Start()
+    } catch {
+        $worker.Dispose()
+        $cancel.Dispose()
+        $script:quotaRefresh = $null
+        $quotaButton.Enabled = $true
+        $status.Text = '无法启动额度查询。'
+    }
 })
 
 $backgroundButton.Add_Click({
@@ -543,12 +662,23 @@ Refresh-Accounts
 if ($ValidateUi) {
     "UI_READY cards=$($script:accountCards.Count)"
     $fadeTimer.Dispose()
+    $quotaCompletion.Dispose()
+    $quotaTooltip.Dispose()
     $form.Dispose()
     return
 }
 $timer.Start()
 [void]$form.ShowDialog()
 $timer.Stop()
+$quotaCompletion.Stop()
+if ($script:quotaRefresh) {
+    $script:quotaRefresh.Cancel.Cancel()
+    try { $script:quotaRefresh.Worker.EndInvoke($script:quotaRefresh.Pending) | Out-Null } catch {}
+    $script:quotaRefresh.Worker.Dispose()
+    $script:quotaRefresh.Cancel.Dispose()
+}
+$quotaCompletion.Dispose()
+$quotaTooltip.Dispose()
 $fadeTimer.Stop()
 $fadeTimer.Dispose()
 $form.Dispose()

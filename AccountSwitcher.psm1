@@ -13,15 +13,21 @@ function Test-AuthPayload {
     return [string]$data.tokens.account_id
 }
 
+function Get-AuthTokenClaims([string]$Token) {
+    try {
+        $parts = $Token -split '\.'
+        if ($parts.Count -ne 3) { return $null }
+        $encoded = $parts[1].Replace('-', '+').Replace('_', '/')
+        $encoded = $encoded.PadRight($encoded.Length + ((4 - ($encoded.Length % 4)) % 4), '=')
+        return ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json -ErrorAction Stop)
+    } catch { return $null }
+}
+
 function Get-AuthEmail {
     param([Parameter(Mandatory)][string]$Payload)
     try {
         $data = ConvertFrom-Json -InputObject $Payload -ErrorAction Stop
-        $parts = [string]$data.tokens.id_token -split '\.'
-        if ($parts.Count -ne 3) { return $null }
-        $encoded = $parts[1].Replace('-', '+').Replace('_', '/')
-        $encoded = $encoded.PadRight($encoded.Length + ((4 - ($encoded.Length % 4)) % 4), '=')
-        $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json -ErrorAction Stop
+        $claims = Get-AuthTokenClaims ([string]$data.tokens.id_token)
         $email = [string]$claims.email
         if ($email.Length -le 254 -and $email -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') { return $email }
     } catch { return $null }
@@ -313,4 +319,6 @@ function Switch-SavedProfile {
     return $backup
 }
 
-Export-ModuleMember -Function Test-AuthPayload,Get-AuthEmail,Save-CurrentProfile,Get-SavedProfile,Get-ProfileLabels,Move-ProfileToTrash,Get-TrashedProfiles,Restore-TrashedProfile,Remove-TrashedProfile,Switch-SavedProfile,Get-PendingProfile,Start-AddProfile,Complete-AddProfile,Restore-PendingProfile
+. (Join-Path $PSScriptRoot 'AccountQuota.ps1')
+
+Export-ModuleMember -Function Test-AuthPayload,Get-AuthEmail,Save-CurrentProfile,Get-SavedProfile,Get-ProfileLabels,Move-ProfileToTrash,Get-TrashedProfiles,Restore-TrashedProfile,Remove-TrashedProfile,Switch-SavedProfile,Get-PendingProfile,Start-AddProfile,Complete-AddProfile,Restore-PendingProfile,Get-AccountQuotaKey,Get-CachedAccountQuota,Update-AccountQuota,Update-AccountQuotaBatch
